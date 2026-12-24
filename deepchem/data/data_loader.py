@@ -344,7 +344,7 @@ class CSVLoader(DataLoader):
     def __init__(self,
                  tasks: List[str],
                  featurizer: Featurizer,
-                 feature_field: Optional[str] = None,
+                 feature_field: Optional[Union[str, Sequence[str]]] = None,
                  id_field: Optional[str] = None,
                  smiles_field: Optional[str] = None,
                  log_every_n: int = 1000):
@@ -356,8 +356,8 @@ class CSVLoader(DataLoader):
             List of task names
         featurizer: Featurizer
             Featurizer to use to process data.
-        feature_field: str, optional (default None)
-            Field with data to be featurized.
+        feature_field: str or Sequence[str], optional (default None)
+            Field or sequence of fields with data to be featurized.
         id_field: str, optional, (default None)
             CSV column that holds sample identifier
         smiles_field: str, optional (default None) (DEPRECATED)
@@ -367,6 +367,12 @@ class CSVLoader(DataLoader):
         """
         if not isinstance(tasks, list):
             raise ValueError("tasks must be a list.")
+        if (isinstance(feature_field, Sequence) and
+                not isinstance(feature_field, str)):
+            if len(feature_field) == 0:
+                raise ValueError("feature_field must not be empty.")
+            if len(feature_field) == 1:
+                feature_field = feature_field[0]
         if smiles_field is not None:
             logger.warning(
                 "smiles_field is deprecated and will be removed in a future version of DeepChem."
@@ -379,10 +385,13 @@ class CSVLoader(DataLoader):
                 feature_field = smiles_field
 
         self.tasks = tasks
-        self.feature_field = feature_field
-        self.id_field = id_field
+        self.feature_field: Optional[Union[str, Sequence[str]]] = feature_field
         if id_field is None:
-            self.id_field = feature_field  # Use features as unique ids if necessary
+            if isinstance(feature_field,
+                          Sequence) and not isinstance(feature_field, str):
+                self.id_field = feature_field[0]
+            else:
+                self.id_field = feature_field  # Use features as unique ids if necessary
         else:
             self.id_field = id_field
         self.user_specified_features = None
@@ -430,7 +439,15 @@ class CSVLoader(DataLoader):
             raise ValueError(
                 "featurizer must be specified in constructor to featurizer data/"
             )
-        features = [elt for elt in self.featurizer(shard[self.feature_field])]
+        data = shard[self.feature_field]
+        if isinstance(data, pd.DataFrame):
+            # A 1-column DataFrame iterates over column names instead of values,
+            # and multi-column DataFrames must iterate row-wise for Featurizers.
+            if data.shape[1] == 1:
+                data = data.iloc[:, 0]
+            else:
+                data = data.to_numpy()
+        features = [elt for elt in self.featurizer(data)]
         valid_inds = np.array(
             [1 if np.array(elt).size > 0 else 0 for elt in features],
             dtype=bool)
@@ -1147,8 +1164,8 @@ def _fastq_load_files(input_files: List[str],
             # iterate through each line in the input file
             for num, line in enumerate(f):
                 # If the number of lines iterated through is equal or less than the shard size:
-                if (shard_size is not None) and ((num + 1) - line_number <=
-                                                 (shard_size * 4)):
+                if (shard_size is not None) and ((num + 1) - line_number
+                                                 <= (shard_size * 4)):
                     # append to list
                     df.append(line)
                 else:
