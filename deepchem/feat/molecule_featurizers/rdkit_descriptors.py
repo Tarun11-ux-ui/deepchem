@@ -1,7 +1,7 @@
 """
 Basic molecular features.
 """
-from typing import List, Sequence, Union, Callable, Dict
+from typing import Any, List, Sequence, Union, Callable, Dict
 import numpy as np
 import scipy.stats as st
 from scipy.stats import rv_continuous
@@ -231,3 +231,32 @@ class RDKitDescriptors(MolecularFeaturizer):
 
             normalized_desc[desc_name] = norm_cdf
         return normalized_desc
+
+    def __getstate__(self) -> Dict[str, Any]:
+        """Return picklable state by storing descriptor names instead of callables."""
+        state = self.__dict__.copy()
+        state['_reqd_descriptor_names'] = list(self.reqd_properties.keys())
+        state.pop('descriptors', None)
+        state.pop('reqd_properties', None)
+        state.pop('normalized_desc', None)
+        return state
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        """Restore RDKit descriptor callables and normalizers from pickled state."""
+        try:
+            from rdkit.Chem import Descriptors
+        except ModuleNotFoundError:
+            raise ImportError("This class requires RDKit to be installed.")
+
+        reqd_names = state.pop('_reqd_descriptor_names')
+        self.__dict__.update(state)
+
+        all_descriptors = {name: func for name, func in Descriptors.descList}
+        self.descriptors = all_descriptors
+        self.reqd_properties = {
+            name: all_descriptors[name]
+            for name in reqd_names
+            if name in all_descriptors
+        }
+        self.normalized_desc = (self._make_normalised_func_dict()
+                                if self.is_normalized else {})

@@ -1,6 +1,8 @@
 """
 Test basic molecular features.
 """
+import copy
+import pickle
 import numpy as np
 import unittest
 
@@ -117,3 +119,34 @@ class TestRDKitDescriptors(unittest.TestCase):
         features = featurizer.featurize(smiles)[0]
         assert len(features) == len(descriptors)
         assert (features == [0, 0, 1]).all()
+
+    def test_pickle_roundtrip(self):
+        """Test that RDKitDescriptors instances can be pickled and deepcopied."""
+        configs = [
+            {},
+            {
+                'is_normalized': True
+            },
+            {
+                'use_fragment': False,
+                'use_bcut2d': False,
+                'ipc_avg': False
+            },
+            {
+                'descriptors': ['ExactMolWt', 'MolWt', 'fr_C_O'],
+                'labels_only': True
+            },
+        ]
+        for kwargs in configs:
+            featurizer = RDKitDescriptors(**kwargs)
+            expected = featurizer.featurize(self.smiles)
+            restored = pickle.loads(pickle.dumps(featurizer))
+            actual = restored.featurize(self.smiles)
+            assert list(restored.reqd_properties.keys()) == list(
+                featurizer.reqd_properties.keys())
+            np.testing.assert_allclose(actual, expected, equal_nan=True)
+
+            copied = copy.deepcopy(featurizer)
+            np.testing.assert_allclose(copied.featurize(self.smiles),
+                                       expected,
+                                       equal_nan=True)
