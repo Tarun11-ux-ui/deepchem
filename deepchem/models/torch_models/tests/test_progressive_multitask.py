@@ -275,3 +275,71 @@ def test_progressivemultitask_reload():
     reloaded_preds = reloaded_model.predict_on_batch(X_new)
 
     assert np.all(orig_preds == reloaded_preds), "Predictions are not the same"
+
+
+@pytest.mark.torch
+def test_progressivemultitask_activation_fns(caplog):
+    """Test that ProgressiveMultitaskRegressor and Classifier preserve sequence and callable activation_fns."""
+    import torch.nn.functional as F
+
+    tanh_module = nn.Tanh()
+
+    with caplog.at_level("WARNING"):
+        reg_list = ProgressiveMultitaskRegressor(
+            n_tasks=2,
+            n_features=4,
+            layer_sizes=[8, 8],
+            activation_fns=['relu', 'tanh'],
+            dropouts=0.0,
+        )
+        clf_list = ProgressiveMultitaskClassifier(
+            n_tasks=2,
+            n_features=4,
+            layer_sizes=[8, 8],
+            activation_fns=('relu', 'sigmoid'),
+            dropouts=0.0,
+        )
+        reg_fn = ProgressiveMultitaskRegressor(
+            n_tasks=2,
+            n_features=4,
+            layer_sizes=[8, 8],
+            activation_fns=F.tanh,
+            dropouts=0.0,
+        )
+        clf_mixed = ProgressiveMultitaskClassifier(
+            n_tasks=2,
+            n_features=4,
+            layer_sizes=[8, 8],
+            activation_fns=[F.relu, tanh_module],
+            dropouts=0.0,
+        )
+        reg_str = ProgressiveMultitaskRegressor(
+            n_tasks=2,
+            n_features=4,
+            layer_sizes=[8, 8],
+            activation_fns='tanh',
+            dropouts=0.0,
+        )
+
+    assert "Activation function should be a string" not in caplog.text
+    assert reg_list.model.activation_fns == [F.relu, F.tanh]
+    assert clf_list.model.activation_fns == [F.relu, F.sigmoid]
+    assert reg_fn.model.activation_fns == [F.tanh, F.tanh]
+    assert clf_mixed.model.activation_fns == [F.relu, tanh_module]
+    assert reg_str.model.activation_fns == [F.tanh, F.tanh]
+
+    X = np.random.rand(6, 4).astype(np.float32)
+    y_reg = np.random.rand(6, 2).astype(np.float32)
+    y_clf = np.random.randint(2, size=(6, 2))
+    reg_ds = dc.data.NumpyDataset(X, y_reg)
+    clf_ds = dc.data.NumpyDataset(X, y_clf)
+
+    reg_list.fit(reg_ds, nb_epoch=2)
+    clf_list.fit(clf_ds, nb_epoch=2)
+    reg_fn.fit(reg_ds, nb_epoch=2)
+    clf_mixed.fit(clf_ds, nb_epoch=2)
+
+    assert reg_list.predict_on_batch(X).shape == (6, 2, 1)
+    assert clf_list.predict_on_batch(X).shape == (6, 2, 2)
+    assert reg_fn.predict_on_batch(X).shape == (6, 2, 1)
+    assert clf_mixed.predict_on_batch(X).shape == (6, 2, 2)
